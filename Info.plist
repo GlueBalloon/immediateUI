@@ -4,16 +4,17 @@
 <dict>
 	<key>Buffer Order</key>
 	<array>
+		<string>segmentTest </string>
+		<string>panelTest</string>
 		<string>Main</string>
 		<string>ChaosScreen</string>
 		<string>Menu</string>
 		<string>Basics</string>
 		<string>Styles</string>
 		<string>Concept</string>
-		<string>segmentTest </string>
-		<string>immediateUIvCommentedOut</string>
 		<string>ImmediateUIv1</string>
 		<string>Scratch</string>
+		<string>immediateUIvCommentedOut</string>
 	</array>
 </dict>
 </plist>

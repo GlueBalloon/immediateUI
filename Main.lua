@@ -6,6 +6,7 @@ function setup()
     -- currentScreen = menu
     -- currentScreen = segmentTest
     -- currentScreen = concept
+    --currentScreen = panelTest
 end
 
 function draw()

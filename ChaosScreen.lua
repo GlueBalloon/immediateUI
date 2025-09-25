@@ -65,6 +65,14 @@ chaosScreen = function()
         popStyle()
     end)
     
+    -- draw the checkbox at (100,200), size 30px, initial false
+    checkbox("opt1", 70, 200, 30, showOption, function(v)
+        showOption = v
+        print("showOption is now", v)
+    end)
+    checkState = showOption or false
+    imuiText(tostring(checkState), 70, 230)
+    
     pushStyle()
     fill(165, 201, 223)
     stroke(255)
@@ -113,5 +121,8 @@ chaosScreen = function()
             popStyle()
             end) 
         popStyle()
-    end
+end
+
+
+    
 end

@@ -333,7 +333,7 @@ function immediateUI(touch)
             if s.onDismiss then s.onDismiss() end
         end
     end
-    
+    --[[    
     -- Dismiss popup container if tap outside
     if _IMUI.popupContainer and touch.state == ENDED then
         local s = _IMUI.popupContainer
@@ -344,10 +344,12 @@ function immediateUI(touch)
     end
     
     -- Dismiss popup container if stale timestamp
+
     if _IMUI.popupContainerLastDrawn and (ElapsedTime - (_IMUI.popupContainerLastDrawn or 0)) > (1/60) then
         _IMUI.popupContainer = nil
         _IMUI.inContainer = false
     end
+    ]]
     
     -- Track popup offset and store localTouch
     local inPopup = _IMUI.popupContainer ~= nil
@@ -498,13 +500,13 @@ _IMUI.handleButtonTouch = function(x, y, w, h, callback)
     return false
 end
 
--- Select the button colors based on whether it’s segmented, pressed, or active.
-_IMUI.getButtonColors = function(isSegmented, isPressed, crTable, originalFill, originalStroke)
+-- Select the button colors based on whether it’s stickyState, pressed, or active.
+_IMUI.getButtonColors = function(isSticky, isPressed, crTable, originalFill, originalStroke)
     local btnFill, btnStroke, textColor
-    if isSegmented then
+    if isSticky then
         btnStroke = originalStroke
         if isPressed then
-            -- While pressed: show the "pressed" inversion; for segmented buttons you might want to delay changing state.
+            -- While pressed: show the "pressed" inversion; for stickyState buttons you might want to delay changing state.
             btnFill = originalStroke
             textColor = originalFill
         else
@@ -590,10 +592,10 @@ function button(label, x, y, w, h, callback, cornerRadius)
     
         
         sensor:onTouch(function(event)
-            local isSegmentedBtn = type(cornerRadius) == "table" and cornerRadius.segmented
+            local isSticky = type(cornerRadius) == "table" and cornerRadius.stickyState
             local isPressed = _IMUI.buttonPressed[widgetKey] == true    
 
-            if isSegmentedBtn then
+            if isSticky then
                 if isPressed then
                     _IMUI.buttonPressed[widgetKey] = true
                 else
@@ -620,7 +622,7 @@ function button(label, x, y, w, h, callback, cornerRadius)
     sensor.parent.y = y
     sensor.parent.w = w
     sensor.parent.h = h
-    sensor.parent._inContainer = _IMUI.inContainer == true
+    -- sensor.parent._inContainer = _IMUI.inContainer == true
     
     -- Feed it the current touch
     _IMUI.dispatchTouchTo(sensor)
@@ -641,8 +643,8 @@ function button(label, x, y, w, h, callback, cornerRadius)
         crTable = { radius = cornerRadius or 18, corners = 15 }
     end
     
-    local isSegmented = (crTable.segmented == true)
-    local btnFill, btnStroke, textColor = _IMUI.getButtonColors(isSegmented, isPressed, crTable, originalFill, originalStroke)
+                local isSticky = (crTable.stickyState == true)
+    local btnFill, btnStroke, textColor = _IMUI.getButtonColors(isSticky, isPressed, crTable, originalFill, originalStroke)
     
     fill(btnFill)
     stroke(btnStroke)
@@ -673,7 +675,25 @@ function button(label, x, y, w, h, callback, cornerRadius)
     end
     return widgetKey
 end
-
+    
+-- Wrapper around IMUI.button with a boolean state.
+-- When `state` is true, it swaps fill() and stroke() before drawing,
+-- then restores them. Otherwise it just calls button as-is.
+function statefulButton(label, state, x, y, w, h, callback, cornerRadiusOrOptsTable)
+    if type(cornerRadiusOrOptsTable) == "table" then
+        cornerRadiusOrOptsTable.stickyState = true
+        cornerRadiusOrOptsTable.active = state
+    else
+        cornerRadiusOrOptsTable = {
+            radius = cornerRadiusOrOptsTable,
+            stickyState = true,
+            active = state
+        }
+    end
+    button(label, x, y, w, h, callback, cornerRadiusOrOptsTable)
+end
+    
+-- wrapper for text(...) so you don't have to manually reverse fill and stroke if you want to draw text the same color as button text
 function imuiText(aString, x, y)
     pushStyle()
     fill(stroke())
@@ -748,7 +768,7 @@ function segmentedControl(x, y, totalWidth, h, ...)
         local segmentTable = {
             corners   = corners,
             radius    = 18,
-            segmented = true,
+            stickyState = true,
             key       = id .. ":" .. i   -- <<<<<<<<<< create a unique key per segment
         }
 
@@ -819,9 +839,12 @@ end
 
 function slider(name, x, y, width, min, max, initial, callback, textColorOverride)
     assert(name, "slider(...) error: name is required")
-    function clamp(val, minVal, maxVal)
+
+    local function clamp(val, minVal, maxVal)
+        if val == nil then val = minVal end
         return math.max(minVal, math.min(maxVal, val))
     end
+    
     -- Detect start of new frame
     local t = ElapsedTime
     if t ~= _IMUI._lastDrawTime then
@@ -845,6 +868,7 @@ function slider(name, x, y, width, min, max, initial, callback, textColorOverrid
     local textY = y + 24
     
     local function posFromValue(v)
+        v = (v == nil) and min or v
         return leftX + ((v - min) / (max - min)) * sliderLength
     end
     
@@ -877,7 +901,7 @@ function slider(name, x, y, width, min, max, initial, callback, textColorOverrid
     end
     
     -- Update position
-    sensor.parent._inContainer = _IMUI.inContainer == true
+    --tsensor.parent._inContainer = _IMUI.inContainer == true
     sensor.parent.x = posFromValue(_IMUI.sliderState[name])
     sensor.parent.y = y
     _IMUI.dispatchTouchTo(sensor)
@@ -1087,13 +1111,13 @@ function colorWheel(name, x, y, radius, callback)
     local hueSensor = _IMUI.colorWheelSensors[instanceKey].hue
     hueSensor.parent.x, hueSensor.parent.y = x, y
     hueSensor.parent.w, hueSensor.parent.h = radius, radius
-    hueSensor.parent._inContainer = _IMUI.inContainer == true
+ --   hueSensor.parent._inContainer = _IMUI.inContainer == true
     _IMUI.dispatchTouchTo(hueSensor)
     
     local sbSensor = _IMUI.colorWheelSensors[instanceKey].sb
     sbSensor.parent.x, sbSensor.parent.y = x, y
     sbSensor.parent.w, sbSensor.parent.h = discR, discR
-    sbSensor.parent._inContainer = _IMUI.inContainer == true
+--    sbSensor.parent._inContainer = _IMUI.inContainer == true
     _IMUI.dispatchTouchTo(sbSensor)
     
     -- 4) Draw everything
