@@ -5,9 +5,9 @@
 	<key>Buffer Order</key>
 	<array>
 		<string>segmentTest </string>
-		<string>panelTest</string>
 		<string>Main</string>
 		<string>ChaosScreen</string>
+		<string>panelTest</string>
 		<string>Menu</string>
 		<string>Basics</string>
 		<string>Styles</string>

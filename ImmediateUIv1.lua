@@ -501,31 +501,42 @@ _IMUI.handleButtonTouch = function(x, y, w, h, callback)
 end
 
 -- Select the button colors based on whether it’s stickyState, pressed, or active.
+-- Select colors for normal / pressed / active (sticky) states.
+-- Accepts optional crTable.highlightFG / crTable.highlightBG to override the
+-- default “swap fill↔stroke” highlight look.
 _IMUI.getButtonColors = function(isSticky, isPressed, crTable, originalFill, originalStroke)
+    local hiBG = crTable and crTable.highlightBG  -- BG while pressed/active
+    local hiFG = crTable and crTable.highlightFG  -- text while pressed/active
+    
+    -- sensible defaults if not provided: invert the palette
+    hiBG = hiBG or originalStroke
+    hiFG = hiFG or originalFill
+    
     local btnFill, btnStroke, textColor
+    
     if isSticky then
-        btnStroke = originalStroke
-        if isPressed then
-            -- While pressed: show the "pressed" inversion; for stickyState buttons you might want to delay changing state.
-            btnFill = originalStroke
-            textColor = originalFill
+        -- sticky buttons show highlight when active OR while currently pressed
+        local activeLike = (crTable and crTable.active) or false
+        if isPressed or activeLike then
+            btnFill   = hiBG
+            btnStroke = originalStroke
+            textColor = hiFG
         else
-            if crTable.active then
-                btnFill = originalStroke
-                textColor = originalFill
-            else
-                btnFill = originalFill
-                textColor = originalStroke
-            end
+            btnFill   = originalFill
+            btnStroke = originalStroke
+            textColor = originalStroke
         end
-    elseif isPressed then
-        btnFill = originalStroke
-        btnStroke = originalFill
-        textColor = originalFill
     else
-        btnFill = originalFill
-        btnStroke = originalStroke
-        textColor = originalStroke
+        -- non-sticky: only while pressed
+        if isPressed then
+            btnFill   = hiBG
+            btnStroke = originalStroke
+            textColor = hiFG
+        else
+            btnFill   = originalFill
+            btnStroke = originalStroke
+            textColor = originalStroke
+        end
     end
     return btnFill, btnStroke, textColor
 end
