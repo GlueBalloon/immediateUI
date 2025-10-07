@@ -1,6 +1,6 @@
 
 
-local __RRects = {}
+__RRects = {}
 
 function roundedRectangle(t)
     local s = t.radius or 8
@@ -97,6 +97,10 @@ function roundedRectangle(t)
         rr.shader.strokeWidth = math.min( 1 - sc*3, strokeWidth() * sc)
         
         __RRects[label] = rr
+        __RRects[label] = rr
+        if __RRects.__prewarm then 
+            return rr 
+        end  
     end
     
     -- Respect the current fill/stroke in Codea
@@ -325,45 +329,26 @@ _IMUI = {
 }
 
 function immediateUI(touch)
-    -- Dismiss simple popupState if user taps outside
-    if _IMUI.popupState and touch.state == ENDED then
-        local s = _IMUI.popupState
-        if not pointInRectByCurrentMode(touch.x, touch.y, s._x, s._y, s._w, s._h) then
-            s.dismissed = true
-            if s.onDismiss then s.onDismiss() end
-        end
+    -- Record an initial touch‐down location.
+    if touch.state == BEGAN then
+        _IMUI.lastTouchDownLocation = vec2(touch.x, touch.y)
     end
-    --[[    
-    -- Dismiss popup container if tap outside
-    if _IMUI.popupContainer and touch.state == ENDED then
-        local s = _IMUI.popupContainer
-        if not pointInRectByCurrentMode(touch.x, touch.y, s.x, s.y, s.w, s.h) then
-            _IMUI.popupContainer = nil
-            _IMUI.inContainer = false
-        end
+    -- Record a touch‐up location.
+    if touch.state == ENDED then
+        _IMUI.lastTouchUpLocation = vec2(touch.x, touch.y)
+        -- and lastTapLocation for onTap logic
+        _IMUI.lastTapLocation = vec2(touch.x, touch.y)
     end
     
-    -- Dismiss popup container if stale timestamp
-
-    if _IMUI.popupContainerLastDrawn and (ElapsedTime - (_IMUI.popupContainerLastDrawn or 0)) > (1/60) then
-        _IMUI.popupContainer = nil
-        _IMUI.inContainer = false
-    end
-    ]]
-    
-    -- Track popup offset and store localTouch
-    local inPopup = _IMUI.popupContainer ~= nil
-    local offset = inPopup and vec2(_IMUI.popupContainer.x, _IMUI.popupContainer.y) or vec2(0, 0)
-    
+    -- Translate into localTouch (no offsets needed)
     _IMUI.localTouch = {
-        x = touch.x - offset.x,
-        y = touch.y - offset.y,
-        id = touch.id,
-        state = touch.state,
+        x      = touch.x,
+        y      = touch.y,
+        id     = touch.id,
+        state  = touch.state,
         deltaX = touch.deltaX,
         deltaY = touch.deltaY
     }
-
 end
 
 -- Draw a 10-pixel grid starting from the lower left.
@@ -392,15 +377,33 @@ end
 
 
 _IMUI.dispatchTouchTo = function(sensor)
-    local popupOpen = _IMUI.popupContainer ~= nil
-    local sensorIsInPopup = sensor.parent and sensor.parent._inContainer
+    if not _IMUI.localTouch then return end
+    local raw = _IMUI.localTouch
+    local spec = _IMUI.currentContainerSpecs
     
-    -- Only dispatch if sensor and popup are on the same "layer"
-    if sensorIsInPopup ~= popupOpen then return end
+    -- 1) If we have a panel spec, gate by its global bounds:
+    if spec then
+        local ox, oy = spec.offset.x, spec.offset.y
+        if raw.x < ox or raw.x > ox + spec.w
+        or raw.y < oy or raw.y > oy + spec.h then
+            return
+        end
+    end
     
-    -- Use already-translated localTouch directly
-    local t = _IMUI.localTouch or CurrentTouch
+    -- 2) Offset into local coords (if spec exists)
+    local t = raw
+    if spec then
+        t = {
+            x      = raw.x - spec.offset.x,
+            y      = raw.y - spec.offset.y,
+            id     = raw.id,
+            state  = raw.state,
+            deltaX = raw.deltaX,
+            deltaY = raw.deltaY
+        }
+    end
     
+    -- 3) Deliver to the sensor
     sensor:touched(t)
 end
 
@@ -703,7 +706,32 @@ function statefulButton(label, state, x, y, w, h, callback, cornerRadiusOrOptsTa
     end
     button(label, x, y, w, h, callback, cornerRadiusOrOptsTable)
 end
+
+function uiPanel(cx, cy, w, h, drawFn)
+    -- draw the panel background (same as before)
+    pushStyle()
+    rectMode(CENTER)
+    roundedRectangle{ x=cx, y=cy, w=w, h=h, corners=15, radius=12 }
+    popStyle()
     
+    -- store the current container spec (offset + size)
+    _IMUI.currentContainerSpecs = {
+        offset = vec2(cx - w/2, cy - h/2),
+        w      = w,
+        h      = h
+    }
+    
+    -- draw children in local space
+    pushMatrix()
+    translate(_IMUI.currentContainerSpecs.offset.x,
+    _IMUI.currentContainerSpecs.offset.y)
+    drawFn()
+    popMatrix()
+    
+    -- clear
+    _IMUI.currentContainerSpecs = nil
+end
+
 -- wrapper for text(...) so you don't have to manually reverse fill and stroke if you want to draw text the same color as button text
 function imuiText(aString, x, y)
     pushStyle()
@@ -746,10 +774,6 @@ function segmentedControl(x, y, totalWidth, h, ...)
     local selectedSegment = _IMUI.segmentedControls[id]
     
     local segmentWidth = totalWidth / numSegments
-    
-    -- Capture the current fill and stroke settings
-    local origFill = color(fill())
-    local origStroke = color(stroke())
     
     for i = 1, numSegments do
         local label    = args[(i-1)*2 + 1]
@@ -1333,6 +1357,54 @@ function pointInRectByCurrentMode(px, py, cx, cy, w, h)
     
     return (px >= left and px <= right and py >= bottom and py <= top)
 end
+
+                _IMUI.checkboxState = _IMUI.checkboxState or {}
+                
+                -- checkbox(name, x, y, size, initial, callback)
+                function checkbox(name, x, y, size, initial, callback)
+                    assert(name, "checkbox: name is required")
+                    size = size or 24
+                    cornerRadius = size * 0.3
+                    
+                    -- derive a unique key from the provided name
+                    local key = name
+                    
+                    -- initialize stored state if needed
+                    if _IMUI.checkboxState[key] == nil then
+                        _IMUI.checkboxState[key] = initial and true or false
+                    end
+                    local checked = _IMUI.checkboxState[key]
+                    
+                    -- draw the box via button(), passing our explicit key
+                    pushStyle()
+                    strokeWidth(2)
+                    button(
+                    "",      -- no label
+                    x, y,    -- center
+                    size,    -- w
+                    size,    -- h
+                    function()
+                        -- toggle and store
+                        checked = not checked
+                        _IMUI.checkboxState[key] = checked
+                        if callback then callback(checked) end
+                    end,
+                    { radius = cornerRadius, key = key }
+                    )
+                    popStyle()
+                    
+                    -- draw the check-mark if needed
+                    if checked then
+                        pushStyle()
+                        strokeWidth(size * 0.15)
+                        local s2 = size * 0.3
+                        line(x - s2,       y,          x - s2 * 0.2, y - s2)
+                        line(x - s2 * 0.2, y - s2,     x + s2,       y + s2)
+                        popStyle()
+                    end
+                    
+                    return checked
+                end
 
 ---------------------------------------------------------
 -- 1) ROUNDED RECTANGLE MESH CODE
