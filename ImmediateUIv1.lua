@@ -325,7 +325,8 @@ _IMUI = {
     sliderLastFrame = {},    -- helps detect first-time init per frame
     sliderSensors = {},      -- one sensor per slider
     bounds ={},
-    activeColorWheelTouches = {}
+    activeColorWheelTouches = {},
+    _btnSpecs = {}
 }
 
 function immediateUI(touch)
@@ -571,125 +572,195 @@ end
 -- End helper functions
 
 -------------------------------------------------------------------
--- The refactored button() function using the _IMUI helpers.
+-- The button() function that owns a 2-mesh spec per button
 function button(label, x, y, w, h, callback, cornerRadius)
-    -- set a unique key
+    -- unique key: explicit key in options or fallback to file:line:label
     local widgetKey
     if type(cornerRadius) == "table" and cornerRadius.key then
         widgetKey = cornerRadius.key
     else
-        -- fallback to file:line:label
         local info = debug.getinfo(2, "Sl")
         widgetKey = info.short_src .. ":" .. info.currentline .. ":" .. label
     end
     
     pushStyle()
     rectMode(CENTER)
-    -- If dimensions are not provided, use default margins computed from text.
+    
+    -- Missing dims → compute from text
     if not w or type(w) == "function" then
-        callback = w  -- in this case, the 4th parameter is the callback
-        cornerRadius = h -- and the fifth (if any) is corner radius
+        callback     = w
+        cornerRadius = h
         w, h = _IMUI.getButtonDimensions(label)
     end
     
     _IMUI.resetGridFlag()
-
+    
+    -- sensors (unchanged)
     _IMUI.buttonSensors = _IMUI.buttonSensors or {}
     _IMUI.buttonPressed = _IMUI.buttonPressed or {}
     
     local sensor = _IMUI.buttonSensors[widgetKey]
     if not sensor then
         sensor = Sensor{
-            parent = { x = x, y = y, w = w, h = h },
-            xywhMode = CENTER -- matches your button layout
+            parent   = { x=x, y=y, w=w, h=h },
+            xywhMode = CENTER
         }
-    
-        
         sensor:onTouch(function(event)
-            local isSticky = type(cornerRadius) == "table" and cornerRadius.stickyState
-            local isPressed = _IMUI.buttonPressed[widgetKey] == true    
-
+            local isSticky  = type(cornerRadius)=="table" and cornerRadius.stickyState
+            local isPressed = _IMUI.buttonPressed[widgetKey] == true
             if isSticky then
-                if isPressed then
-                    _IMUI.buttonPressed[widgetKey] = true
-                else
-                    _IMUI.buttonPressed[widgetKey] = false
-                end
-                return 
+                -- sticky tracks “active” in statefulButton; here we only handle press visuals
+                if isPressed then _IMUI.buttonPressed[widgetKey] = true
+                else              _IMUI.buttonPressed[widgetKey] = false end
+                return
             end
             if event.state and event.touch.state == BEGAN then
-                            _IMUI.buttonPressed[widgetKey] = true
-            elseif not event.state and (event.touch.state == ENDED or event.touch.state == CANCELLED) then 
-                               _IMUI.buttonPressed[widgetKey] = false
+                _IMUI.buttonPressed[widgetKey] = true
+            elseif not event.state and (event.touch.state == ENDED or event.touch.state == CANCELLED) then
+                _IMUI.buttonPressed[widgetKey] = false
             end
         end)
-        
-        sensor:onTap(function(event)
-            if callback then callback() end
-        end)
-        
+        sensor:onTap(function() if callback then callback() end end)
         _IMUI.buttonSensors[widgetKey] = sensor
     end
     
-    -- Always update the sensor’s position
-    sensor.parent.x = x
-    sensor.parent.y = y
-    sensor.parent.w = w
-    sensor.parent.h = h
-    -- sensor.parent._inContainer = _IMUI.inContainer == true
-    
-    -- Feed it the current touch
+    -- keep sensor in sync with current rect
+    sensor.parent.x, sensor.parent.y, sensor.parent.w, sensor.parent.h = x, y, w, h
     _IMUI.dispatchTouchTo(sensor)
-       
-    local isPressed = _IMUI.buttonPressed[widgetKey] == true    
     
-    local originalFill   = color(fill())
-    local originalStroke = color(stroke())
-    if _IMUI.showCoords then
-        originalFill = color(170,170)
-    end
+    local isPressed = _IMUI.buttonPressed[widgetKey] == true
     
-    -- Process the cornerRadius parameter: if it’s a table, use it; otherwise, create a default options table.
-    local crTable = nil
+    -- quick-reuse cache per button key
+    local crTable
     if type(cornerRadius) == "table" then
         crTable = cornerRadius
     else
         crTable = { radius = cornerRadius or 18, corners = 15 }
     end
+    local isSticky = (crTable.stickyState == true)
+    -- quick-reuse cache per button key
+    _IMUI._btnCache = _IMUI._btnCache or {}
+    local cache = _IMUI._btnCache[widgetKey]
     
-                local isSticky = (crTable.stickyState == true)
-    local btnFill, btnStroke, textColor = _IMUI.getButtonColors(isSticky, isPressed, crTable, originalFill, originalStroke)
+    if cache
+    and cache.w == w and cache.h == h
+    and cache.label == label
+    and cache.fill == color(fill())
+    and cache.stroke == color(stroke())
+    and cache.strokeW == strokeWidth()
+    then
+        -- choose mesh based on CURRENT state, not the previously cached mesh
+        local spec = _IMUI._btnSpecs[widgetKey]
+        if spec then
+            local drawActive = (isSticky and (crTable.active == true)) or isPressed
+            local _, _, txtCol = _IMUI.getButtonColors(isSticky, isPressed, crTable,
+            color(fill()), color(stroke()))
+            local m = drawActive and spec.activeMesh or spec.normalMesh
+            
+            pushMatrix(); translate(x, y); m:draw(); popMatrix()
+            
+            local textX, textY = _IMUI.getButtonTextPosition(x, y, w, h)
+            fill(txtCol); textMode(CENTER); textAlign(CENTER)
+            text(label, textX, textY)
+            popStyle()
+            return widgetKey
+        end
+    end
     
-    fill(btnFill)
-    stroke(btnStroke)
     
-    _IMUI.drawButtonBackground(x, y, w, h, crTable)
+    -- capture the caller’s current palette (these drive rebuilds)
+    local currentFill     = color(fill())
+    local currentStroke   = color(stroke())
+    local currentStrokeW  = strokeWidth()
     
+    if _IMUI.showCoords then currentFill = color(170,170) end
+    
+    -- normalize options
+    local crTable
+    if type(cornerRadius) == "table" then
+        crTable = cornerRadius
+    else
+        crTable = { radius = cornerRadius or 18, corners = 15 }
+    end
+    local isSticky = (crTable.stickyState == true)
+    
+    -- resolve normal/active colors (no drawing yet)
+    local btnFill, btnStroke, textColor =
+    _IMUI.getButtonColors(isSticky, isPressed, crTable, currentFill, currentStroke)
+    
+    -- build/reuse the two-mesh spec for this button + style
+    -- Highlighted (active/pressed) wants swapped palette (hiBG/hiFG); we already computed that in getButtonColors().
+    -- For the geometry spec we only care about button fills (normal vs active) and same stroke color.
+    -- Use btnFill for "active" and currentFill for "normal" to force a distinct mesh pair.
+    local radius  = crTable.radius or 18
+    local corners = crTable.corners or 15
+    
+    -- Normal colors come from current fill/stroke
+    local normalFill   = currentFill
+    local normalStroke = currentStroke
+    
+    -- Active/pressed colors:
+    -- prefer explicit highlightBG/FG if provided, else swap
+    local hiBG = crTable.highlightBG
+    local hiFG = crTable.highlightFG
+    
+    -- use getButtonColors to determine what the pressed state would look like
+    local _, pressedStroke, pressedText =
+    _IMUI.getButtonColors(isSticky, true, crTable, currentFill, currentStroke)
+    
+    -- now decide the pressed fill/stroke for the mesh:
+    --  • if highlightBG/FG exist → use them
+    --  • else → swap fill/stroke, except if getButtonColors
+    --    already tells us to keep the stroke unified (segmented control)
+    local activeFill   = hiBG or pressedStroke or normalStroke
+    local activeStroke = hiFG or currentStroke  -- keep stroke unified if control needs it
+    
+    local spec = _getButtonSpecs(
+    widgetKey,
+    w, h, radius, corners,
+    normalFill, normalStroke, currentStrokeW,
+    activeFill, activeStroke
+    )
+    
+    -- choose which mesh to draw
+    local drawActive = isSticky and (crTable.active == true) or isPressed
+    local m = drawActive and spec.activeMesh or spec.normalMesh
+    
+    -- draw background (mesh) in place
+    pushMatrix()
+    translate(x, y)
+    m:draw()
+    popMatrix()
+    
+    -- draw label (text color chosen earlier)
     local textX, textY = _IMUI.getButtonTextPosition(x, y, w, h)
     fill(textColor)
-    textMode(CENTER)
-    textAlign(CENTER)
+    textMode(CENTER); textAlign(CENTER)
     text(label, textX, textY)
-    
+    _IMUI._btnCache[widgetKey] = {
+        w=w, h=h,
+        label=label,
+        fill=color(fill()),
+        stroke=color(stroke()),
+        strokeW=strokeWidth()
+        -- no mesh here; we select from spec each frame
+    }
     popStyle()
     
+    -- optional coords overlay
     if _IMUI.showCoords then
         pushStyle()
         noStroke()
-        font("AmericanTypewriter-Bold")
-        fontSize(16)
-        fill(60, 170)
-        local overlayX, overlayY = _IMUI.getButtonTextPosition(x, y, w, h)
-        rect(overlayX, overlayY, 90, 20)
-        fill(60)
-        text(string.format("(%d, %d)", math.floor(x), math.floor(y)), overlayX+1, overlayY-1)
-        fill(240)
-        text(string.format("(%d, %d)", math.floor(x), math.floor(y)), overlayX, overlayY)
+        font("AmericanTypewriter-Bold"); fontSize(16)
+        fill(60,170); rect(textX, textY, 90, 20)
+        fill(60);     text(string.format("(%d, %d)", x//1, y//1), textX+1, textY-1)
+        fill(240);    text(string.format("(%d, %d)", x//1, y//1), textX,   textY)
         popStyle()
     end
+    
     return widgetKey
 end
-    
+
 -- Wrapper around IMUI.button with a boolean state.
 -- When `state` is true, it swaps fill() and stroke() before drawing,
 -- then restores them. Otherwise it just calls button as-is.
@@ -806,11 +877,11 @@ function segmentedControl(x, y, totalWidth, h, ...)
             stickyState = true,
             key       = id .. ":" .. i   -- <<<<<<<<<< create a unique key per segment
         }
-
+        
         if i == selectedSegment then
             segmentTable.active = true
         end
-
+        
         -- Call immediateUI's button() function.
         -- We're assuming the button() function signature now accepts an options table as its final argument.
         button(label, segX, y, segmentWidth, h, function()
@@ -857,7 +928,7 @@ function showPopup(message, onDismiss)
     
     -- Store position for touch hitbox
     s._x, s._y, s._w, s._h = x, y, w, h
-        
+    
     -- Return state object
     return _IMUI.popupState
 end
@@ -874,7 +945,7 @@ end
 
 function slider(name, x, y, width, min, max, initial, callback, textColorOverride)
     assert(name, "slider(...) error: name is required")
-
+    
     local function clamp(val, minVal, maxVal)
         if val == nil then val = minVal end
         return math.max(minVal, math.min(maxVal, val))
@@ -918,7 +989,7 @@ function slider(name, x, y, width, min, max, initial, callback, textColorOverrid
             parent = { x = posFromValue(value), y = y, w = knobRadius*2, h = knobRadius*2 },
             xywhMode = CENTER
         }
-
+        
         sensor:onDrag(function(event)
             local t = event.touch
             -- map the finger’s X directly into [leftX, rightX]
@@ -931,7 +1002,7 @@ function slider(name, x, y, width, min, max, initial, callback, textColorOverrid
                 if callback then callback(newVal) end
             end
         end)
-
+        
         _IMUI.sliderSensors[name] = sensor
     end
     
@@ -960,7 +1031,7 @@ function slider(name, x, y, width, min, max, initial, callback, textColorOverrid
     -- Draw min, current, max above the slider
     local valStr = string.format("%.2f", _IMUI.sliderState[name])
     text(valStr, x, textY)
-
+    
     textAlign(LEFT)
     text(tostring(min), leftX, textY)
     
@@ -968,7 +1039,7 @@ function slider(name, x, y, width, min, max, initial, callback, textColorOverrid
     text(tostring(max), rightX, textY)
     
     popStyle()
-        
+    
 end
 
 function showPopupContainer(cx, cy, w, h, drawFn)
@@ -1055,7 +1126,7 @@ function colorWheel(name, x, y, radius, callback)
         gl_FragColor = vec4(col, 1.0);
         }
         ]])
-    
+        
     end
     
     -- ensure we have a ringSprite at the current radius
@@ -1069,7 +1140,7 @@ function colorWheel(name, x, y, radius, callback)
     if not _IMUI.colorWheelSensors[instanceKey] then
         local innerR = radius * (21/31)
         local discR  = radius * (17/31)
-
+        
         state.activeControl = nil
         
         -- unified touch handler, verbatim from your widget version:
@@ -1132,7 +1203,7 @@ function colorWheel(name, x, y, radius, callback)
             parent   = { x = x, y = y, w = discR, h = discR },
             xywhMode = RADIUS
         }      
-
+        
         hueSensor:onDrag(function(ev) cwTouched(ev.touch) end)
         sbSensor:onDrag(function(ev) cwTouched(ev.touch) end)
         
@@ -1146,13 +1217,13 @@ function colorWheel(name, x, y, radius, callback)
     local hueSensor = _IMUI.colorWheelSensors[instanceKey].hue
     hueSensor.parent.x, hueSensor.parent.y = x, y
     hueSensor.parent.w, hueSensor.parent.h = radius, radius
- --   hueSensor.parent._inContainer = _IMUI.inContainer == true
+    --   hueSensor.parent._inContainer = _IMUI.inContainer == true
     _IMUI.dispatchTouchTo(hueSensor)
     
     local sbSensor = _IMUI.colorWheelSensors[instanceKey].sb
     sbSensor.parent.x, sbSensor.parent.y = x, y
     sbSensor.parent.w, sbSensor.parent.h = discR, discR
---    sbSensor.parent._inContainer = _IMUI.inContainer == true
+    --    sbSensor.parent._inContainer = _IMUI.inContainer == true
     _IMUI.dispatchTouchTo(sbSensor)
     
     -- 4) Draw everything
@@ -1165,7 +1236,7 @@ function colorWheel(name, x, y, radius, callback)
     strokeWidth(radius / 25)
     lineCapMode(SQUARE)
     sprite(state.ringSprite, 0, 0)
-
+    
     -- SB disc mesh + shader (cached)
     local sides, area = 64, radius * (17/31)
     
@@ -1358,53 +1429,147 @@ function pointInRectByCurrentMode(px, py, cx, cy, w, h)
     return (px >= left and px <= right and py >= bottom and py <= top)
 end
 
-                _IMUI.checkboxState = _IMUI.checkboxState or {}
-                
-                -- checkbox(name, x, y, size, initial, callback)
-                function checkbox(name, x, y, size, initial, callback)
-                    assert(name, "checkbox: name is required")
-                    size = size or 24
-                    cornerRadius = size * 0.3
-                    
-                    -- derive a unique key from the provided name
-                    local key = name
-                    
-                    -- initialize stored state if needed
-                    if _IMUI.checkboxState[key] == nil then
-                        _IMUI.checkboxState[key] = initial and true or false
-                    end
-                    local checked = _IMUI.checkboxState[key]
-                    
-                    -- draw the box via button(), passing our explicit key
-                    pushStyle()
-                    strokeWidth(2)
-                    button(
-                    "",      -- no label
-                    x, y,    -- center
-                    size,    -- w
-                    size,    -- h
-                    function()
-                        -- toggle and store
-                        checked = not checked
-                        _IMUI.checkboxState[key] = checked
-                        if callback then callback(checked) end
-                    end,
-                    { radius = cornerRadius, key = key }
-                    )
-                    popStyle()
-                    
-                    -- draw the check-mark if needed
-                    if checked then
-                        pushStyle()
-                        strokeWidth(size * 0.15)
-                        local s2 = size * 0.3
-                        line(x - s2,       y,          x - s2 * 0.2, y - s2)
-                        line(x - s2 * 0.2, y - s2,     x + s2,       y + s2)
-                        popStyle()
-                    end
-                    
-                    return checked
-                end
+_IMUI.checkboxState = _IMUI.checkboxState or {}
+
+-- checkbox(name, x, y, size, initial, callback)
+function checkbox(name, x, y, size, initial, callback)
+    assert(name, "checkbox: name is required")
+    size = size or 24
+    cornerRadius = size * 0.3
+    
+    -- derive a unique key from the provided name
+    local key = name
+    
+    -- initialize stored state if needed
+    if _IMUI.checkboxState[key] == nil then
+        _IMUI.checkboxState[key] = initial and true or false
+    end
+    local checked = _IMUI.checkboxState[key]
+    
+    -- draw the box via button(), passing our explicit key
+    pushStyle()
+    strokeWidth(2)
+    button(
+    "",      -- no label
+    x, y,    -- center
+    size,    -- w
+    size,    -- h
+    function()
+        -- toggle and store
+        checked = not checked
+        _IMUI.checkboxState[key] = checked
+        if callback then callback(checked) end
+    end,
+    { radius = cornerRadius, key = key }
+    )
+    popStyle()
+    
+    -- draw the check-mark if needed
+    if checked then
+        pushStyle()
+        strokeWidth(size * 0.15)
+        local s2 = size * 0.3
+        line(x - s2,       y,          x - s2 * 0.2, y - s2)
+        line(x - s2 * 0.2, y - s2,     x + s2,       y + s2)
+        popStyle()
+    end
+    
+    return checked
+end
+
+
+--make style settings into a single string 
+function styleString(fillCol, strokeCol, sw, hiFill, hiStroke)
+    local function comp(c) return table.concat({c.r|0,c.g|0,c.b|0,c.a|0},":") end
+    local effSW = math.max(0, sw or 0)
+    -- If effSW==0, treat stroke color as fill for the sig, same as we render
+    local effStroke = (effSW == 0) and fillCol or strokeCol
+    return comp(fillCol).."|"..comp(effStroke).."|"..string.format("%.3f", effSW)
+    .."|"..comp(hiFill or effStroke).."|"..comp(hiStroke or fillCol)
+end
+
+function _buildButtonSpecs(w,h,r,corners, fillCol, strokeCol, sw, hiFill, hiStroke)
+    local base = _getBaseRRect(w,h,r,corners)
+    local sc   = base.shader and base.shader.scale or (0.25 / math.max(2, r))
+    
+    local function cloneWith(fillC, strokeC, strokeW)
+        local c = mesh()
+        c.vertices = base.vertices
+        c.normals  = base.normals
+        c.shader   = shader(rrectshad.vert, rrectshad.frag)
+        c.shader.scale = sc
+        
+        -- 🔧 Mirror old behavior: if stroke is disabled, force stroke=fill and width=0
+        if (strokeW or 0) <= 0 then
+            strokeC = fillC
+            strokeW = 0
+        end
+        
+        c.shader.fillColor   = fillC
+        c.shader.strokeColor = strokeC
+        c.shader.strokeWidth = math.min(1 - sc*3, (strokeW or 0) * sc)
+        return c
+    end
+    
+    -- normal: use provided fill/stroke
+    local normal = cloneWith(fillCol, strokeCol, sw)
+    
+    -- active/pressed:
+    -- if hiFill/hiStroke provided, use those; else swap
+    local pressedFill   = hiFill   or strokeCol
+    local pressedStroke = hiStroke or fillCol
+    local active = cloneWith(pressedFill, pressedStroke, sw)
+    
+    return {
+        w=w, h=h, r=r, corners=corners,
+        -- include active colors in the sig so we rebuild if they change
+        styleString   = styleString(fillCol, strokeCol, sw, pressedFill, pressedStroke),
+        normalMesh = normal,
+        activeMesh = active
+    }
+end
+
+-- fetch or rebuild a spec if geometry or style changed
+function _getButtonSpecs(key, w,h,r,corners, fillCol, strokeCol, sw, hiFill, hiStroke)
+    local p = _IMUI._btnSpecs[key]
+    local need = (not p)
+    or p.w ~= w or p.h ~= h or p.r ~= r or p.corners ~= corners
+    or p.styleString ~= styleString(fillCol, strokeCol, sw, hiFill or strokeCol, hiStroke or fillCol)
+    
+    if need then
+        p = _buildButtonSpecs(w,h,r,corners, fillCol, strokeCol, sw, hiFill, hiStroke)
+        _IMUI._btnSpecs[key] = p
+    end
+    return p
+end
+
+function _rrectKey(w,h,r,corners, mode)
+    -- this must match roundedRectangle()’s label construction exactly
+    return table.concat({
+        math.max(w+1, 2*r) + 1,
+        math.max(h,  2*r) + 2,
+        r, corners,
+        CENTER, 0, 0
+    }, ",")
+end
+
+function _getBaseRRect(w,h,r,corners)
+    local key = _rrectKey(w,h,r,corners,CENTER)
+    local base = __RRects[key]
+    if not base then
+        -- Prewarm cache without drawing
+        local prevMode = rectMode()
+        pushStyle()
+        rectMode(CENTER)
+        __RRects.__prewarm = true
+        roundedRectangle{ x=0, y=0, w=w, h=h, radius=r, corners=corners }
+        __RRects.__prewarm = nil
+        popStyle()
+        rectMode(prevMode)
+        base = __RRects[key]
+    end
+    return base  -- this is the cached mesh with vertices/normals and shader.scale set
+end
 
 ---------------------------------------------------------
 -- 1) ROUNDED RECTANGLE MESH CODE
@@ -1421,35 +1586,35 @@ rrectshad = {
     
     void main()
     {
-        vTexCoord = texCoord;
-        vNormal = normal;
-        gl_Position = modelViewProjection * position;
+    vTexCoord = texCoord;
+    vNormal = normal;
+    gl_Position = modelViewProjection * position;
     }
-]],
-
-frag = [[
-precision highp float;
-uniform lowp vec4 fillColor;
-uniform lowp vec4 strokeColor;
-uniform float scale;
-uniform float strokeWidth;
-varying highp vec2 vTexCoord;
-varying vec3 vNormal;
-
-void main()
-{
-// Basic fill/stroke blend
-lowp vec4 col = mix(strokeColor, fillColor,
-smoothstep((1.0 - strokeWidth) - scale * 0.5,
-(1.0 - strokeWidth) - scale * 1.5,
-vNormal.z));
-// Soft alpha on the outer edge
-col = mix(vec4(col.rgb, 0.0),
-col,
-smoothstep(1.0, 1.0 - scale, vNormal.z));
-gl_FragColor = col;
-}
-]]
+    ]],
+    
+    frag = [[
+    precision highp float;
+    uniform lowp vec4 fillColor;
+    uniform lowp vec4 strokeColor;
+    uniform float scale;
+    uniform float strokeWidth;
+    varying highp vec2 vTexCoord;
+    varying vec3 vNormal;
+    
+    void main()
+    {
+    // Basic fill/stroke blend
+    lowp vec4 col = mix(strokeColor, fillColor,
+    smoothstep((1.0 - strokeWidth) - scale * 0.5,
+    (1.0 - strokeWidth) - scale * 1.5,
+    vNormal.z));
+    // Soft alpha on the outer edge
+    col = mix(vec4(col.rgb, 0.0),
+    col,
+    smoothstep(1.0, 1.0 - scale, vNormal.z));
+    gl_FragColor = col;
+    }
+    ]]
 }
 
 
