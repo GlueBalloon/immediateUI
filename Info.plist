@@ -4,17 +4,23 @@
 <dict>
 	<key>Buffer Order</key>
 	<array>
-		<string>segmentTest </string>
-		<string>Main</string>
-		<string>ChaosScreen</string>
-		<string>panelTest</string>
-		<string>Menu</string>
-		<string>Basics</string>
-		<string>Styles</string>
-		<string>Concept</string>
-		<string>ImmediateUIv1</string>
-		<string>Scratch</string>
-		<string>immediateUIvCommentedOut</string>
+		<string>segmentTest .lua</string>
+		<string>Main.lua</string>
+		<string>ChaosScreen.lua</string>
+		<string>panelTest.lua</string>
+		<string>Menu.lua</string>
+		<string>Basics.lua</string>
+		<string>Styles.lua</string>
+		<string>Concept.lua</string>
+		<string>ImmediateUIv1.lua</string>
+		<string>Scratch.lua</string>
+		<string>immediateUIvCommentedOut.lua</string>
+		<string>GridTest.lua</string>
 	</array>
+	<key>Selected Buffer</key>
+	<dict>
+		<key>bufferId</key>
+		<string>segmentTest .lua</string>
+	</dict>
 </dict>
 </plist>

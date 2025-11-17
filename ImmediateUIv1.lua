@@ -154,6 +154,7 @@ end
 -- 2.1) Sensor class created by JMV38
 ---------------------------
 Sensor = class()
+local abs = math.abs
 
 function Sensor:init(t)
     self.enabled = true
@@ -233,12 +234,42 @@ function Sensor.dragUpdate(event,self,t)
     end
 end
 
+-- long press gesture
+function Sensor:onLongPress(callback)
+    self:register("onLongPress", self.longPressUpdate, callback)
+end
+
+function Sensor.longPressUpdate(event, self, t)
+    local tmin = 1   -- seconds required to count as long press
+    if self.touches[t.id] then -- the touch must have started on this sensor
+        if t.state == BEGAN then
+            event.totalMove = 0
+            event.cancel = false
+            event.id = t.id
+            event.tween = tween.delay(tmin, function()
+                event.tween = nil
+                if event.totalMove > 10 or event.id ~= t.id then
+                    event.cancel = true
+                end
+                if event.cancel then return end
+                event:callback()
+            end)
+        elseif t.state == MOVING and event.id == t.id then
+            -- integrate finger movement
+            event.totalMove = (event.totalMove or 0)
+            + abs(t.deltaX) + abs(t.deltaY)
+        elseif (t.state == ENDED or t.state == CANCELLED) and event.id == t.id then
+            event.cancel = true
+            if event.tween then tween.stop(event.tween) end
+        end
+    end
+end
+
 -- onTap: short press with minimal movement
 function Sensor:onTap(callback)
     self:register("onTap", self.tapUpdate, callback)
 end
 
-local abs = math.abs
 function Sensor.tapUpdate(event, sensor, t)
     if t.state == BEGAN and sensor:inbox(t) then
         sensor.touches[t.id] = true
@@ -350,6 +381,15 @@ function immediateUI(touch)
         deltaX = touch.deltaX,
         deltaY = touch.deltaY
     }
+end
+
+-- Convert a global tap to local coords if we're inside a uiPanel()
+local function _imuiLocalTap()
+    local tap = _IMUI.lastTapLocation
+    if not tap then return nil end
+    local spec = _IMUI.currentContainerSpecs
+    if not spec then return tap end
+    return vec2(tap.x - spec.offset.x, tap.y - spec.offset.y)
 end
 
 -- Draw a 10-pixel grid starting from the lower left.
@@ -803,6 +843,81 @@ function uiPanel(cx, cy, w, h, drawFn)
     _IMUI.currentContainerSpecs = nil
 end
 
+-- grid(name, x, y, w, h, rows, cols, callback)
+-- Draws a grid using the *current* stroke/fill/strokeWidth.
+-- Respects current rectMode() (CENTER/CORNER/RADIUS).
+-- On tap: callback(row, col, cellCenterX, cellCenterY, cellW, cellH)
+function grid(name, x, y, w, h, rows, cols, callback)
+    assert(name and rows and cols, "grid(name,x,y,w,h,rows,cols,cb) requires name/rows/cols")
+    
+    -- resolve bounds per current rectMode()
+    local mode = rectMode()
+    local left, bottom
+    if mode == CORNER then
+        left, bottom = x, y
+    elseif mode == RADIUS then
+        left, bottom = x - w, y - h
+        w, h = w*2, h*2
+    else -- CENTER (default)
+        left, bottom = x - w/2, y - h/2
+    end
+    
+    local cw, ch = w / cols, h / rows
+    
+    -- draw outer rect & internal lines with *current* style
+    pushStyle()
+    -- outer border
+    noFill()                -- background stays untouched; caller’s fill is for their own content
+    lineCapMode(SQUARE)
+    -- cell geometry
+    local sw    = math.max(1, strokeWidth())
+    local inset = sw * 0.5
+    
+    -- inner rect (area *inside* the border stroke)
+    local bx, by = left + inset, bottom + inset
+    local iw, ih = w - sw,      h - sw
+    local cw, ch = iw / cols,   ih / rows
+    
+    -- 1) draw internal lines first so border masks endpoints
+    for c = 1, cols - 1 do
+        local vx = bx + c * cw
+        line(vx, by, vx, by + ih)
+    end
+    for r = 1, rows - 1 do
+        local hy = by + r * ch
+        line(bx, hy, bx + iw, hy)
+    end
+    
+    -- 2) draw outer border last (uses current rectMode & style)
+    noFill()
+    rect(x, y, w, h)
+    popStyle()
+    
+    -- tap handling (no default selection; callback only)
+    -- tap handling (no default selection; callback only)
+    local tap = (function()
+        local t = _IMUI.lastTapLocation
+        if not t then return nil end
+        local spec = _IMUI.currentContainerSpecs
+        if spec then return vec2(t.x - spec.offset.x, t.y - spec.offset.y) end
+        return t
+    end)()
+    
+    if tap then
+        -- use inner rect (bx,by,iw,ih), not outer (left,bottom,w,h)
+        if tap.x >= bx and tap.x <= bx + ih and tap.y >= by and tap.y <= by + ih then end -- (ignore; see next line)
+        if tap.x >= bx and tap.x <= bx + iw and tap.y >= by and tap.y <= by + ih then
+            local gx, gy = tap.x - bx, tap.y - by
+            local col = math.min(cols, math.max(1, math.floor(gx / cw) + 1))
+            local row = math.min(rows, math.max(1, math.floor(gy / ch) + 1))
+            local cx  = bx + (col - 0.5) * cw
+            local cy  = by + (row - 0.5) * ch
+            if callback then callback(row, col, cx, cy, cw, ch) end
+            _IMUI.lastTapLocation = nil
+        end
+    end
+end
+
 -- wrapper for text(...) so you don't have to manually reverse fill and stroke if you want to draw text the same color as button text
 function imuiText(aString, x, y)
     pushStyle()
@@ -1080,9 +1195,7 @@ end
 function colorWheel(name, x, y, radius, callback)
     assert(name, "colorWheel: name is required")
     
-    -- static key: file + line + wheel name
-    local info = debug.getinfo(2, "Sl")
-    local instanceKey = info.short_src .. ":" .. info.currentline .. ":" .. name
+    local instanceKey = name
     
     -- 1) State table
     _IMUI.colorWheelState = _IMUI.colorWheelState or {}
@@ -1322,6 +1435,25 @@ function colorWheel(name, x, y, radius, callback)
     
     popStyle()
     popMatrix()
+end
+
+function getColorWheel(name)
+    _IMUI.colorWheelState = _IMUI.colorWheelState or {}
+    return _IMUI.colorWheelState[name]
+end
+
+-- Sync the wheel’s H/S/B from a Codea color (0–255 channels).
+-- Requires _rgb2hsv(h, s, v) to exist (as in your LifeUI file).
+function setColorWheelFromColor(name, c)
+    if not c then return end
+    if not _IMUI or not _IMUI.colorWheelState then return end
+    local st = _IMUI.colorWheelState[name]
+    if not st then return end
+    
+    local h, s, v = _rgb2hsv(c.r or 255, c.g or 255, c.b or 255)
+    st.h = (h or 0) * 360      -- degrees 0–360
+    st.s = (s or 0) * 100      -- percent 0–100
+    st.b = (v or 0) * 100      -- percent 0–100
 end
 
 -- Builds a hue-ring sprite for a given radius, only once per radius, with debug sampling
