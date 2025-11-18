@@ -3,12 +3,12 @@
 function setup()
     viewer.mode = FULLSCREEN
     speed = 15
-    --currentScreen = chaosScreen
+    currentScreen = chaosScreen
     --currentScreen = menu
     -- currentScreen = segmentTest
     -- currentScreen = concept
     --currentScreen = panelTest
-    currentScreen = gridTest
+    --currentScreen = gridTest
 end
 
 function draw()

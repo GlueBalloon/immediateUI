@@ -929,78 +929,116 @@ end
 -- segmentedControl creates buttons side by side where only one can be active
 -- The function call is:
 -- segmentedControl(x, y, totalWidth, height, "Label1", action1, "Label2", action2, ...)
-function segmentedControl(x, y, totalWidth, h, ...)   
-    local args = {...}
-    local numSegments = #args / 2
+-- segmentedControl creates buttons side by side where only one can be active
+-- Call forms supported:
+--   segmentedControl(x, y, w, h, opts, "Label1", action1, "Label2", action2, ...)
+--   segmentedControl(x, y, w, h,      "Label1", action1, "Label2", action2, ...)
+--   segmentedControl(x, y, opts,      "Label1", action1, "Label2", action2, ...)  -- auto size
+function segmentedControl(x, y, totalWidth, h, optsOrLabel, ...)
+    local opts
+    local args       -- { label1, cb1, label2, cb2, ... }
+    local wNum, hNum -- numeric width/height (may be nil -> auto)
     
-    -- If dimensions aren't provided, calculate them:
-    if type(totalWidth) ~= "number" or type(h) ~= "number" then       
-        args = {totalWidth, h, ...}
-        numSegments = numSegments + 1
-        local maxTextWidth = 0
+    -- Case 1: third argument is the options table, no explicit w/h
+    if type(totalWidth) == "table" then
+        opts  = totalWidth
+        wNum  = nil
+        hNum  = nil
+        args  = { h, optsOrLabel, ... }  -- h is first label
+        -- Case 2: fourth argument is the options table (have width, no explicit height)
+    elseif type(h) == "table" then
+        opts  = h
+        wNum  = totalWidth
+        hNum  = nil
+        args  = { optsOrLabel, ... }
+        -- Case 3: fifth argument is the options table (have width + height)
+    elseif type(optsOrLabel) == "table" then
+        opts  = optsOrLabel
+        wNum  = totalWidth
+        hNum  = h
+        args  = { ... }
+        -- Original simple form: w,h then labels/callbacks
+    else
+        opts  = nil
+        wNum  = totalWidth
+        hNum  = h
+        args  = { optsOrLabel, ... }
+    end
+    
+    local numSegments = #args / 2
+    if numSegments < 1 then return end
+    
+    -- If dimensions aren't provided or not numeric, compute them from labels.
+    if type(wNum) ~= "number" or type(hNum) ~= "number" then
+        local maxTextWidth  = 0
         local maxTextHeight = 0
         for i = 1, numSegments do
             local label = args[(i-1)*2 + 1]
             local tw, th = textSize(label)
-            if tw > maxTextWidth then maxTextWidth = tw end
+            if tw > maxTextWidth  then maxTextWidth  = tw end
             if th > maxTextHeight then maxTextHeight = th end
         end
         local padding = 45  -- default margin
-        totalWidth = (maxTextWidth + padding) * numSegments
-        h = maxTextHeight + padding * 0.5
+        wNum = (maxTextWidth + padding) * numSegments
+        hNum = maxTextHeight + padding * 0.5
     end
     
-    -- Create a unique ID for this segmented control and initialize its selected index if needed.
+    local totalWidthNum = wNum
+    local hNumFinal     = hNum
     
+    -- Create a unique ID for this segmented control and initialize its selected index if needed.
     _IMUI.segmentedControls = _IMUI.segmentedControls or {}
-    local id = "segmentedControl:" .. x .. ":" .. y .. ":" .. tostring(totalWidth) .. ":" .. tostring(h)
+    local id = "segmentedControl:" .. x .. ":" .. y .. ":" .. tostring(totalWidthNum) .. ":" .. tostring(hNumFinal)
     if _IMUI.segmentedControls[id] == nil then
         _IMUI.segmentedControls[id] = 1  -- default to the first segment
     end
     local selectedSegment = _IMUI.segmentedControls[id]
     
-    local segmentWidth = totalWidth / numSegments
+    local segmentWidth = totalWidthNum / numSegments
+    local mode = rectMode()
     
     for i = 1, numSegments do
         local label    = args[(i-1)*2 + 1]
         local callback = args[(i-1)*2 + 2]
         
-        local mode = rectMode()
         local segX
         if mode == CORNER then
             -- In CORNER mode, x is the bottom-left corner.
-            -- Center each segment: offset by (i-1)*segmentWidth plus half the segment width.
             segX = x + (i - 1) * segmentWidth + segmentWidth/2
         else
             -- In CENTER or RADIUS mode, x is the overall center.
-            segX = x - totalWidth/2 + (i - 0.5) * segmentWidth
+            segX = x - totalWidthNum/2 + (i - 0.5) * segmentWidth
         end
         
         -- Determine the desired corner rounding:
-        local corners = _IMUI.NO_ROUNDING
+        local corners
         if i == 1 then
             corners = _IMUI.LEFT_ROUNDED        -- Only left-side corners rounded
         elseif i == numSegments then
             corners = _IMUI.RIGHT_ROUNDED       -- Only right-side corners rounded
         else
-            corners = _IMUI.NO_ROUNDING          -- Middle buttons are square
+            corners = _IMUI.NO_ROUNDING         -- Middle buttons are square
         end
         
         local segmentTable = {
-            corners   = corners,
-            radius    = 18,
+            corners     = corners,
+            radius      = 18,
             stickyState = true,
-            key       = id .. ":" .. i   -- <<<<<<<<<< create a unique key per segment
+            key         = id .. ":" .. i
         }
+        
+        -- Inject shared highlight colors if provided
+        if opts then
+            if opts.highlightBG then segmentTable.highlightBG = opts.highlightBG end
+            if opts.highlightFG then segmentTable.highlightFG = opts.highlightFG end
+        end
         
         if i == selectedSegment then
             segmentTable.active = true
         end
         
-        -- Call immediateUI's button() function.
-        -- We're assuming the button() function signature now accepts an options table as its final argument.
-        button(label, segX, y, segmentWidth, h, function()
-            _IMUI.segmentedControls[id] = i  -- update the selected segment for this control
+        button(label, segX, y, segmentWidth, hNumFinal, function()
+            _IMUI.segmentedControls[id] = i  -- update the selected segment
             segmentTable.active = true
             if callback then callback() end
         end, segmentTable)
