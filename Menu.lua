@@ -2,7 +2,7 @@ menu = function()
     background(0)
     pushStyle()
     local welcomeText = "welcome to immediateUI!"
-    local introText = "Codea might be the simplest, fastest, and easiest IDE there is. So it needs a simple, fast, and easy UI!"
+    local introText = "Codea is simple, fast, and easy, so it should have a simple, fast, and easy UI. Here it is!"
     
     fill(254, 186, 4)
     textAlign(CENTER)

@@ -17,6 +17,8 @@
 		<string>Scratch.lua</string>
 		<string>immediateUIvCommentedOut.lua</string>
 		<string>GridTest.lua</string>
+		<string>roundedRectangle.lua</string>
+		<string>DeadZone.lua</string>
 	</array>
 	<key>Selected Buffer</key>
 	<dict>
