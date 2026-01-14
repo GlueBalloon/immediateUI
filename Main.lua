@@ -1,15 +1,10 @@
 
 -- DEMO PAGE FOR immediateUI BUTTONS
 function setup()
+--test2
     viewer.mode = FULLSCREEN
     speed = 15
-    currentScreen = chaosScreen
-    currentScreen = menu
-    -- currentScreen = segmentTest
-    -- currentScreen = concept
-    --currentScreen = panelTest
-    --currentScreen = gridTest
-   -- currentScreen = deadZone
+    currentScreen = deadZone
 end
 
 function draw()
