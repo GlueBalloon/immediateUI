@@ -26,7 +26,58 @@ _IMUI = {
     _btnSpecs = {}
 }
 
+_IMUI._trace = {
+  enabled = true,
+  step = 0,
+  activeId = nil
+}
+
+_IMUI.frame = 0
+
+function _IMUI.trace(tag, t, extra)
+  if true then return end
+  if not _IMUI._trace.enabled then return end
+  if not t then return end
+  
+  local tr = _IMUI._trace
+  
+  -- latch onto the first BEGAN
+  if t.state == BEGAN and tr.activeId == nil then
+    tr.activeId = t.id
+    tr.step = 0
+  end
+  
+  -- ignore other touches
+  if tr.activeId ~= t.id then return end
+  
+  -- only print BEGAN / ENDED / CANCELLED
+  if t.state ~= BEGAN and t.state ~= ENDED and t.state ~= CANCELLED then
+    return
+  end
+  
+  tr.step = tr.step + 1
+  print(string.format(
+  "[%02d] %s  state=%s  id=%s  x=%.1f y=%.1f %s",
+  tr.step,
+  tag,
+  touchStateName(t.state),
+  tostring(t.id),
+  t.x, t.y,
+  extra or ""
+  ))
+end
+
 function immediateUI(touch)
+  print(
+  string.format(
+  "[IMUI] frame=%d  state=%s  id=%s  x=%.1f y=%.1f",
+  _IMUI.frame,
+  touchStateName(touch.state),
+  tostring(touch.id),
+  touch.x, touch.y
+  )
+  )
+  _IMUI.trace("01 immediateUI entry", touch)
     Sensor.captureTouch(touch)
 
     -- Record an initial touch‐down location.
@@ -49,6 +100,8 @@ function immediateUI(touch)
         deltaX = touch.deltaX,
         deltaY = touch.deltaY
     }
+  
+  _IMUI.trace("02 immediateUI localTouch set", _IMUI.localTouch)
 end
 
 -- Convert a global tap to local coords if we're inside a uiPanel()
@@ -100,6 +153,7 @@ end
 
 
 _IMUI.dispatchTouchTo = function(sensor)
+  _IMUI.trace("03 dispatchTouchTo entry", raw)
     if not _IMUI.localTouch then return end
     local raw = _IMUI.localTouch
     local spec = _IMUI.currentContainerSpecs
@@ -109,6 +163,7 @@ _IMUI.dispatchTouchTo = function(sensor)
         local ox, oy = spec.offset.x, spec.offset.y
         if raw.x < ox or raw.x > ox + spec.w
         or raw.y < oy or raw.y > oy + spec.h then
+      _IMUI.trace("03a dispatch gated OUT", raw)
             return
         end
     end
@@ -125,7 +180,7 @@ _IMUI.dispatchTouchTo = function(sensor)
             deltaY = raw.deltaY
         }
     end
-    
+    _IMUI.trace("04 dispatch offset applied", t)
     -- 3) Deliver to the sensor
     sensor:touched(t)
 end

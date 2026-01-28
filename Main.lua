@@ -8,6 +8,7 @@ function setup()
 end
 
 function draw()
+  _IMUI.frame = _IMUI.frame + 1
     background(49, 49, 79)
     currentScreen()
 end

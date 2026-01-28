@@ -6,9 +6,10 @@
 	<array>
 		<string>Main.lua</string>
 		<string>Sensor.lua</string>
-		<string>ImmediateUIv1.lua</string>
 		<string>roundedRectangle.lua</string>
 		<string>DeadZone.lua</string>
+		<string>ImmediateUI.lua</string>
+		<string>DeadZoneTests.lua</string>
 	</array>
 	<key>Selected Buffer</key>
 	<dict>
