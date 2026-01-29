@@ -36,6 +36,7 @@ _IMUI._trace = {
 _IMUI.frame = 0
 
 function _IMUI.trace(tag, t, extra)
+  if not runningInIMUIMain then return end
   if true then return end
   if not _IMUI._trace.enabled then return end
   if not t then return end
@@ -82,20 +83,6 @@ function immediateUI(touch)
   -- Detect BEGAN+ENDED collapsing before IMUI can dispatch
   local latch = _IMUI._sameFrameLatch
   local id = touch.id
-  
-  if touch.state == BEGAN then
-    latch[id] = true
-  elseif touch.state == ENDED then
-    if latch[id] == true then
-      print(
-      "IMUI DETECTED BEGAN+ENDED COLLAPSE",
-      "id", id,
-      "x", touch.x,
-      "y", touch.y
-      )
-    end
-    latch[id] = nil
-  end
   
   _IMUI.trace("01 immediateUI entry", touch)
   Sensor.captureTouch(touch)

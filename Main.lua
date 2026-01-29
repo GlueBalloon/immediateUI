@@ -1,4 +1,4 @@
-
+runningInIMUIMain = true
 -- DEMO PAGE FOR immediateUI BUTTONS
 function setup()
 --test2
