@@ -35,6 +35,7 @@ _IMUI._trace = {
 
 _IMUI.frame = 0
 
+
 function _IMUI.trace(tag, t, extra)
   if not runningInIMUIMain then return end
   if true then return end
@@ -70,35 +71,63 @@ function _IMUI.trace(tag, t, extra)
 end
 
 function immediateUI(touch)
-  print(
-  string.format(
-  "[IMUI] frame=%d  state=%s  id=%s  x=%.1f y=%.1f",
-  _IMUI.frame,
-  touchStateName(touch.state),
-  tostring(touch.id),
-  touch.x, touch.y
-  )
-  )
   
-  -- Detect BEGAN+ENDED collapsing before IMUI can dispatch
-  local latch = _IMUI._sameFrameLatch
+--[[
+  -- -------------------------
+  -- 1) Advance IMUI logical frame
+  -- -------------------------
+  _IMUI._lastElapsed = _IMUI._lastElapsed or ElapsedTime
+  if ElapsedTime ~= _IMUI._lastElapsed then
+    _IMUI._lastElapsed = ElapsedTime
+    _IMUI.frame = (_IMUI.frame or 0) + 1
+  end
+  
+  
+  -- -------------------------
+  -- 2) SAME-FRAME diagnostics (non-invasive)
+  -- -------------------------
+  _IMUI._diag = _IMUI._diag or {}
+  local d = _IMUI._diag
   local id = touch.id
+  local f  = _IMUI.frame
   
+  local last = d[id]
+  if last and last.frame == f then
+    print(string.format(
+    "[IMUI SAME-FRAME] frame=%d  id=%s  prev=%s  now=%s",
+    f,
+    tostring(id),
+    touchStateName(last.state),
+    touchStateName(touch.state)
+    ))
+  else
+    print(string.format(
+    "[IMUI STEP] frame=%d  id=%s  state=%s",
+    f,
+    tostring(id),
+    touchStateName(touch.state)
+    ))
+  end
+  
+  d[id] = { frame = f, state = touch.state }
+]]
+  
+  
+  -- -------------------------
+  -- 3) Preserve existing IMUI behavior
+  -- -------------------------
   _IMUI.trace("01 immediateUI entry", touch)
   Sensor.captureTouch(touch)
   
-  -- Record an initial touch‐down location.
   if touch.state == BEGAN then
     _IMUI.lastTouchDownLocation = vec2(touch.x, touch.y)
   end
-  -- Record a touch‐up location.
+  
   if touch.state == ENDED then
     _IMUI.lastTouchUpLocation = vec2(touch.x, touch.y)
-    -- and lastTapLocation for onTap logic
-    _IMUI.lastTapLocation = vec2(touch.x, touch.y)
+    _IMUI.lastTapLocation    = vec2(touch.x, touch.y)
   end
   
-  -- Translate into localTouch (no offsets needed)
   _IMUI.localTouch = {
     x      = touch.x,
     y      = touch.y,

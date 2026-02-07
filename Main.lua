@@ -11,6 +11,7 @@ function draw()
   _IMUI.frame = _IMUI.frame + 1
     background(49, 49, 79)
     currentScreen()
+  touchCaptureProof()
 end
 
 function touched(touch)

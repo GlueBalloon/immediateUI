@@ -108,7 +108,7 @@ function deadZone()
     popStyle()
 end
 
-function Sensor.tapUpdateX(event, sensor, t)
+function Sensor____tapUpdateX(event, sensor, t)
     if t.state == BEGAN then
         local inside = sensor:inbox(t)
         local alreadyDown = sensor.touches[t.id] == true
