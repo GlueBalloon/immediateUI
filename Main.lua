@@ -15,6 +15,7 @@ function draw()
 end
 
 function touched(touch)
+    print(string.format("touched(t): id=%s state=%s", tostring(touch.id), tostring(touch.state)))
     immediateUI(touch)
     -- if our draggable button is currently pressed and moving, shift its coords
     if dragButtonKey and _IMUI.buttonPressed[dragButtonKey] then
@@ -24,4 +25,3 @@ function touched(touch)
         end
     end
 end
-
